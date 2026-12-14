@@ -144,6 +144,7 @@ function renderUser(user) {
    ============================================================ */
 const VIEW_META = {
     inicio:     { title: 'Inicio',        subtitle: 'Resumen general de tu cuenta' },
+    asistencia: { title: 'Mi asistencia', subtitle: 'Registra y consulta tu asistencia de hoy' },
     checklists: { title: 'Checklists',    subtitle: 'Control operativo y tareas del día' },
     inventario: { title: 'Inventario',    subtitle: 'Sedes, áreas, tipos y equipos' },
     reportes:   { title: 'Reportes',      subtitle: 'Chequeos y asistencia por sede' },
@@ -223,20 +224,20 @@ function getAreaChequeoAction(areaId, sedeId) {
         .filter(item => item.areaId === areaId && item.sedeId === sedeId && item.realizadoPor === inventoryState.userId && localDayKey(item.fechaHora) === today)
         .sort((a, b) => new Date(b.fechaHora) - new Date(a.fechaHora))[0] || null;
     if (!latest) {
-        return { type: 'entrada', allowed: true, label: 'Guardar entrada', hint: 'Primera revisión del día.' };
+        return { type: 'entrada', status: 'pending', allowed: true, label: 'Guardar entrada', hint: 'Primera revisión del día.' };
     }
 
     const elapsedHours = (Date.now() - new Date(latest.fechaHora).getTime()) / (1000 * 60 * 60);
     if (latest.tipo === 'salida') {
-        return { type: 'salida', allowed: false, label: 'Día completado', hint: 'La entrada y la salida de hoy ya quedaron registradas.' };
+        return { type: 'salida', status: 'complete', allowed: false, label: 'Día completado', hint: 'La entrada y la salida de hoy ya quedaron registradas.' };
     }
 
     if (elapsedHours >= 1) {
-        return { type: 'salida', allowed: true, label: 'Guardar salida', hint: `Entrada registrada: ${formatDate(latest.fechaHora)}. Ya puede registrar la salida.` };
+        return { type: 'salida', status: 'in-progress', allowed: true, label: 'Guardar salida', hint: `Entrada registrada: ${formatDate(latest.fechaHora)}. Ya puede registrar la salida.` };
     }
 
     const salidaDisponible = new Date(new Date(latest.fechaHora).getTime() + 60 * 60 * 1000);
-    return { type: 'salida', allowed: false, label: 'Esperar salida', hint: `Entrada registrada: ${formatDate(latest.fechaHora)}. Podrá registrar la salida desde ${formatDate(salidaDisponible.toISOString())}.` };
+    return { type: 'salida', status: 'in-progress', allowed: false, label: 'Esperar salida', hint: `Entrada registrada: ${formatDate(latest.fechaHora)}. Podrá registrar la salida desde ${formatDate(salidaDisponible.toISOString())}.` };
 }
 
 function readImageAsDataUrl(file) {
@@ -282,7 +283,7 @@ function renderChecklistModule() {
         const equipmentCount = (inventoryState.equipos || []).filter(equipo => equipo.sedeId === selectedSedeId && equipo.areaId === area.id && equipo.chequeable !== false).length;
 
         return `
-            <button class="checklist-area-card" type="button" data-checklist-area="${area.id}" data-sede-id="${selectedSedeId}">
+            <button class="checklist-area-card status-${action.status}" type="button" data-checklist-area="${area.id}" data-sede-id="${selectedSedeId}">
                 <span class="checklist-area-icon">⌂</span>
                 <span class="checklist-area-content">
                     <strong>${escapeHtml(area.nombre)}</strong>
@@ -610,14 +611,29 @@ async function submitInventoryForm(event, entity, id) {
 function deleteInventory(entity, id) { const dependencies = entity === 'sede' ? inventoryState.areas.some(item => item.sedeId === id) || inventoryState.equipos.some(item => item.sedeId === id) : entity === 'area' ? inventoryState.equipos.some(item => item.areaId === id) : entity === 'tipo' ? inventoryState.equipos.some(item => item.tipoId === id) : false; if (dependencies) return showToast('No se puede eliminar: primero elimina o reasigna los elementos dependientes.', 'warning'); if (!confirm('¿Eliminar este registro?')) return; inventoryState[`${entity}s`] = inventoryState[`${entity}s`].filter(item => item.id !== id); saveInventory(); renderInventory(); showToast('Registro eliminado.', 'success'); }
 
 function roleName(roleId) { return inventoryState.roles.find(role => role.id === roleId)?.nombre || 'Sin rol'; }
-function hasPermission(viewKey) { const current = inventoryState.users.find(user => user.uid === inventoryState.userId); if (current?.estado !== 'Activo') return false; const role = inventoryState.roles.find(item => item.id === current?.roleId); return !role || role.permissions.includes(viewKey); }
-function applyPermissions() { const current = inventoryState.users.find(user => user.uid === inventoryState.userId); const role = inventoryState.roles.find(item => item.id === current?.roleId); navItems.forEach(item => { item.classList.toggle('hidden', Boolean(role && !role.permissions.includes(item.dataset.view))); }); }
+function hasPermission(viewKey) { const current = inventoryState.users.find(user => user.uid === inventoryState.userId); if (current?.estado !== 'Activo') return false; if (viewKey === 'asistencia') return current.roleId !== 'administrador'; const role = inventoryState.roles.find(item => item.id === current?.roleId); return !role || role.permissions.includes(viewKey); }
+function applyPermissions() { const current = inventoryState.users.find(user => user.uid === inventoryState.userId); const role = inventoryState.roles.find(item => item.id === current?.roleId); navItems.forEach(item => { const allowed = item.dataset.view === 'asistencia' ? current?.estado === 'Activo' && current.roleId !== 'administrador' : !role || role.permissions.includes(item.dataset.view); item.classList.toggle('hidden', !allowed); }); }
 function renderUsers() {
     const list = document.getElementById('usersList'); if (!list) return;
     const search = (document.getElementById('userSearch')?.value || '').toLowerCase(); const role = document.getElementById('userRoleFilter')?.value || ''; const status = document.getElementById('userStatusFilter')?.value || '';
     const roleFilter = document.getElementById('userRoleFilter'); if (roleFilter && roleFilter.options.length === 1) roleFilter.insertAdjacentHTML('beforeend', inventoryState.roles.map(item => `<option value="${item.id}">${escapeHtml(item.nombre)}</option>`).join(''));
     const users = inventoryState.users.filter(user => (!search || `${user.nombre} ${user.email}`.toLowerCase().includes(search)) && (!role || user.roleId === role) && (!status || user.estado === status));
-    list.innerHTML = users.length ? users.map(user => `<article class="entity-row"><div><strong>${escapeHtml(user.nombre || user.email || 'Usuario')}</strong><span>${escapeHtml(user.email || 'Perfil local')} · ${escapeHtml(roleName(user.roleId))} · ${escapeHtml(user.estado)}</span></div><div class="entity-actions"><button class="icon-action detail-user" data-id="${user.id}" type="button">Ver</button><button class="icon-action edit-user" data-id="${user.id}" type="button">Editar</button><button class="icon-action ${user.estado === 'Activo' ? 'danger' : ''} toggle-user" data-id="${user.id}" type="button">${user.estado === 'Activo' ? 'Inactivar' : 'Activar'}</button></div></article>`).join('') : emptyEntity('No hay usuarios con estos filtros.');
+    list.innerHTML = users.length ? users.map(user => {
+        const name = user.nombre || user.email || 'Usuario';
+        const assignedSites = (user.sedeIds || []).map(siteId => inventoryState.sedes.find(site => site.id === siteId)?.nombre).filter(Boolean);
+        const siteLabels = assignedSites.length
+            ? assignedSites.map(siteName => `<span class="user-site-tag">${escapeHtml(siteName)}</span>`).join('')
+            : '<span class="user-site-tag is-unassigned">Sin sede asignada</span>';
+        return `<article class="entity-row user-list-row">
+            <span class="user-list-avatar" aria-hidden="true">${escapeHtml(name.trim().charAt(0).toUpperCase() || '?')}</span>
+            <div class="user-list-main">
+                <div class="user-list-heading"><strong>${escapeHtml(name)}</strong><span class="user-status-badge ${user.estado === 'Activo' ? 'is-active' : 'is-inactive'}">${escapeHtml(user.estado)}</span></div>
+                <span class="user-list-meta">${escapeHtml(user.email || 'Perfil local')} · ${escapeHtml(roleName(user.roleId))}</span>
+                <div class="user-list-sites">${siteLabels}</div>
+            </div>
+            <div class="entity-actions"><button class="icon-action detail-user" data-id="${user.id}" type="button">Ver</button><button class="icon-action edit-user" data-id="${user.id}" type="button">Editar</button><button class="icon-action ${user.estado === 'Activo' ? 'danger' : ''} toggle-user" data-id="${user.id}" type="button">${user.estado === 'Activo' ? 'Inactivar' : 'Activar'}</button></div>
+        </article>`;
+    }).join('') : emptyEntity('No hay usuarios con estos filtros.');
     const current = inventoryState.users.find(user => user.uid === inventoryState.userId); if (current) { document.getElementById('userRole').textContent = roleName(current.roleId); document.getElementById('sidebarUserRole').textContent = roleName(current.roleId); document.getElementById('roleBadge').textContent = current.roleId; document.getElementById('statUsuarios').textContent = inventoryState.users.length; }
 }
 function showUserModal(id = '') {
@@ -628,7 +644,27 @@ function showUserModal(id = '') {
 function renderAssignments() {
     const userSelect = document.getElementById('assignmentUser'); const sites = document.getElementById('assignmentSites'); if (!userSelect || !sites) return;
     const selected = userSelect.value || inventoryState.users[0]?.id || ''; userSelect.innerHTML = inventoryState.users.map(user => `<option value="${user.id}" ${user.id === selected ? 'selected' : ''}>${escapeHtml(user.nombre || user.email)}</option>`).join(''); const user = inventoryState.users.find(item => item.id === userSelect.value) || inventoryState.users[0];
-    sites.innerHTML = inventoryState.sedes.length ? inventoryState.sedes.map(site => `<label class="site-check"><input type="checkbox" value="${site.id}" ${user?.sedeIds?.includes(site.id) ? 'checked' : ''}>${escapeHtml(site.nombre)}</label>`).join('') : emptyEntity('Crea una sede para poder asignarla.');
+    const userSummary = document.getElementById('assignmentUserSummary');
+    if (userSummary) {
+        userSummary.innerHTML = user
+            ? `<span class="assignment-user-avatar" aria-hidden="true">${escapeHtml((user.nombre || user.email || '?').trim().charAt(0).toUpperCase())}</span><span class="assignment-user-copy"><strong>${escapeHtml(user.nombre || user.email || 'Usuario')}</strong><span>${escapeHtml(user.email || 'Perfil local')} · ${escapeHtml(roleName(user.roleId))}</span></span><span class="user-status-badge ${user.estado === 'Activo' ? 'is-active' : 'is-inactive'}">${escapeHtml(user.estado)}</span>`
+            : '<span class="assignment-empty-user">No hay usuarios disponibles.</span>';
+    }
+    sites.innerHTML = inventoryState.sedes.length ? inventoryState.sedes.map(site => {
+        const assigned = Boolean(user?.sedeIds?.includes(site.id));
+        const siteDetails = [site.codigo ? `Código ${site.codigo}` : '', site.direccion || ''].filter(Boolean).join(' · ') || 'Sede de trabajo';
+        return `<label class="site-check ${assigned ? 'is-assigned' : ''}">
+            <input type="checkbox" value="${escapeHtml(site.id)}" ${assigned ? 'checked' : ''}>
+            <span class="site-check-copy"><strong>${escapeHtml(site.nombre)}</strong><span>${escapeHtml(siteDetails)}</span></span>
+            <span class="site-check-state">${assigned ? 'Asignada' : 'Sin asignar'}</span>
+        </label>`;
+    }).join('') : emptyEntity('Crea una sede para poder asignarla.');
+    updateAssignmentSummary();
+}
+function updateAssignmentSummary() {
+    const count = document.querySelectorAll('#assignmentSites input[type="checkbox"]:checked').length;
+    const label = document.getElementById('assignmentSelectedCount');
+    if (label) label.textContent = `${count} ${count === 1 ? 'sede asignada' : 'sedes asignadas'}`;
 }
 function renderReports() {
     const officeList = document.getElementById('reportOfficeList');
@@ -653,7 +689,7 @@ function renderReports() {
         ? `Registro del día · ${formatDayKey(reportAttendanceDate)}`
         : `Consulta histórica · ${formatDayKey(reportAttendanceDate)}`;
     attendanceList.innerHTML = inventoryState.sedes.length ? inventoryState.sedes.map(site => {
-        const inspectors = inventoryState.users.filter(user => user.roleId === 'inspector' && (user.sedeIds || []).includes(site.id));
+        const inspectors = inventoryState.users.filter(user => user.roleId !== 'administrador' && (user.sedeIds || []).includes(site.id));
         const rows = inspectors.map(user => {
             const attendance = inventoryState.asistencias.find(item => item.sedeId === site.id && item.usuarioUid === user.uid && item.fecha === reportAttendanceDate);
             const userChecks = inventoryState.chequeos.filter(record => record.sedeId === site.id && record.realizadoPor === user.uid && localDayKey(record.fechaHora) === reportAttendanceDate);
@@ -666,9 +702,7 @@ function renderReports() {
             const checkSummary = checkGroups.size
                 ? `Chequeos: ${[...checkGroups.values()].map(group => `${group.areaName} (${group.entrada ? 'entrada' : ''}${group.entrada && group.salida ? ' y ' : ''}${group.salida ? 'salida' : ''})`).join(' · ')}`
                 : 'Sin chequeos en esta fecha';
-            const attendanceControl = isToday
-                ? `<div class="attendance-control"><span>Registrar asistencia de hoy</span><div class="attendance-actions" role="group" aria-label="Asistencia de ${escapeHtml(user.nombre || user.email || 'Inspector')}"><button class="attendance-mark-button ${attendance?.estado === 'asistio' ? 'active' : ''}" type="button" data-attendance-user="${escapeHtml(user.uid)}" data-attendance-site="${escapeHtml(site.id)}" data-attendance-state="asistio" aria-pressed="${attendance?.estado === 'asistio' ? 'true' : 'false'}">Asistió</button><button class="attendance-mark-button ${attendance?.estado === 'no_asistio' ? 'active' : ''}" type="button" data-attendance-user="${escapeHtml(user.uid)}" data-attendance-site="${escapeHtml(site.id)}" data-attendance-state="no_asistio" aria-pressed="${attendance?.estado === 'no_asistio' ? 'true' : 'false'}">No asistió</button></div></div>`
-                : `<div class="attendance-control"><span>Asistencia registrada</span><strong class="attendance-readonly-status ${attendance ? `status-${escapeHtml(attendance.estado)}` : 'status-empty'}">${attendance?.estado === 'asistio' ? 'Asistió' : attendance?.estado === 'no_asistio' ? 'No asistió' : 'Sin registro'}</strong></div>`;
+            const attendanceControl = `<div class="attendance-control"><span>${isToday ? 'Estado de hoy' : 'Asistencia registrada'}</span><strong class="attendance-readonly-status ${attendance ? `status-${escapeHtml(attendance.estado)}` : 'status-empty'}">${attendance?.estado === 'asistio' ? 'Asistió' : attendance?.estado === 'no_asistio' ? 'No asistió' : 'Sin registro'}</strong></div>`;
             return `
                 <div class="attendance-row">
                     <div class="attendance-inspector"><strong>${escapeHtml(user.nombre || user.email || 'Inspector')}</strong><span>${escapeHtml(user.email || '')}${user.estado === 'Inactivo' ? ' · Inactivo' : ''}</span></div>
@@ -677,44 +711,118 @@ function renderReports() {
                 </div>
             `;
         }).join('');
-        return `<section class="attendance-site"><h4>${escapeHtml(site.nombre)}</h4>${rows || emptyEntity('No hay inspectores asignados a esta sede.')}</section>`;
+        return `<section class="attendance-site"><h4>${escapeHtml(site.nombre)}</h4>${rows || emptyEntity('No hay trabajadores asignados a esta sede.')}</section>`;
     }).join('') : emptyEntity('Aún no hay sedes registradas.');
 }
 
-async function saveAttendance(event) {
-    const button = event.target.closest('[data-attendance-user][data-attendance-state]');
-    if (!button) return;
+function renderOwnAttendance() {
+    const status = document.getElementById('attendanceSelfStatus');
+    const sitesContainer = document.getElementById('attendanceSelfSites');
+    const button = document.getElementById('markAttendanceBtn');
+    const currentUser = inventoryState.users.find(user => user.uid === inventoryState.userId);
+    if (!status || !sitesContainer || !button || !currentUser) return;
 
-    const { attendanceUser: usuarioUid, attendanceSite: sedeId, attendanceState: estado } = button.dataset;
+    const today = localDayKey(new Date());
+    const assignedSites = inventoryState.sedes.filter(site => (currentUser.sedeIds || []).includes(site.id));
+    const records = assignedSites.map(site => ({
+        site,
+        attendance: inventoryState.asistencias.find(item => item.sedeId === site.id && item.usuarioUid === currentUser.uid && item.fecha === today)
+    }));
+    const markedCount = records.filter(item => item.attendance?.estado === 'asistio').length;
+    const isComplete = assignedSites.length > 0 && markedCount === assignedSites.length;
+    document.querySelector('.attendance-self-card')?.classList.toggle('is-complete', isComplete);
+    status.textContent = !assignedSites.length
+        ? 'No tienes una sede asignada. Comunícate con el administrador para habilitar tu asistencia.'
+        : markedCount === assignedSites.length
+            ? 'Tu asistencia de hoy ya está marcada.'
+            : markedCount
+                ? `Asistencia marcada en ${markedCount} de ${assignedSites.length} sedes asignadas.`
+                : 'Aún no has marcado tu asistencia de hoy.';
+    status.className = `attendance-self-status${isComplete ? ' is-complete' : ''}`;
+    sitesContainer.innerHTML = records.map(({ site, attendance }) => `
+        <div class="attendance-self-site">
+            <strong>${escapeHtml(site.nombre)}</strong>
+            <span class="attendance-readonly-status ${attendance ? `status-${escapeHtml(attendance.estado)}` : 'status-empty'}">${attendance?.estado === 'asistio' ? `Marcada · ${escapeHtml(formatDate(attendance.actualizadoEn))}` : attendance?.estado === 'no_asistio' ? 'No asististe' : 'Pendiente'}</span>
+        </div>
+    `).join('');
+    button.disabled = !assignedSites.length || markedCount === assignedSites.length;
+    button.textContent = markedCount === assignedSites.length && assignedSites.length ? 'Asistencia marcada' : 'Marcar asistencia de hoy';
+}
+
+function showAttendancePrompt() {
+    const currentUser = inventoryState.users.find(user => user.uid === inventoryState.userId);
+    if (!currentUser || currentUser.estado !== 'Activo' || currentUser.roleId === 'administrador') return;
+
+    const today = localDayKey(new Date());
+    const assignedSiteIds = (currentUser.sedeIds || []).filter(siteId => inventoryState.sedes.some(site => site.id === siteId));
+    if (!assignedSiteIds.length) return;
+    const allMarked = assignedSiteIds.every(siteId => inventoryState.asistencias.some(item => item.sedeId === siteId && item.usuarioUid === currentUser.uid && item.fecha === today && item.estado === 'asistio'));
+    if (allMarked) return;
+
+    const modal = document.getElementById('detailModal');
+    const body = document.getElementById('detailModalBody');
+    document.getElementById('detailModalTitle').textContent = 'Marca tu asistencia';
+    body.innerHTML = `
+        <p>Tu asistencia de hoy aún no está registrada. Marca tu asistencia para que aparezca en el reporte.</p>
+        <div class="form-actions">
+            <button class="btn-primary" type="button" data-mark-own-attendance>Marcar asistencia</button>
+            <button class="btn-secondary close-modal" type="button">Ahora no</button>
+        </div>`;
+    modal.classList.remove('hidden');
+    body.querySelector('.close-modal').addEventListener('click', closeDetailModal);
+}
+
+async function saveOwnAttendance(button) {
+    const currentUser = inventoryState.users.find(user => user.uid === inventoryState.userId);
+    if (!currentUser || currentUser.estado !== 'Activo' || currentUser.roleId === 'administrador') {
+        showToast('No tienes permiso para marcar esta asistencia.', 'error');
+        return;
+    }
+
+    const assignedSites = inventoryState.sedes.filter(site => (currentUser.sedeIds || []).includes(site.id));
+    if (!assignedSites.length) {
+        showToast('No tienes una sede asignada. Comunícate con el administrador.', 'warning');
+        return;
+    }
+
+    const fromPrompt = Boolean(button.closest('#detailModal'));
     const today = localDayKey(new Date());
     const previousAttendance = inventoryState.asistencias.map(item => ({ ...item }));
-    const existing = inventoryState.asistencias.find(item => item.sedeId === sedeId && item.usuarioUid === usuarioUid && item.fecha === today);
-    const inspector = inventoryState.users.find(user => user.uid === usuarioUid);
-    const currentUser = inventoryState.users.find(user => user.uid === inventoryState.userId);
-    const attendanceRecord = {
-        id: existing?.id || makeId(),
-        sedeId,
-        usuarioUid,
-        usuarioNombre: inspector?.nombre || inspector?.email || 'Inspector',
-        fecha: today,
-        estado,
-        marcadoPor: inventoryState.userId,
-        actualizadoEn: new Date().toISOString(),
-        actualizadoPorNombre: currentUser?.nombre || currentUser?.email || 'Usuario'
-    };
-    if (existing) Object.assign(existing, attendanceRecord);
-    else inventoryState.asistencias.push(attendanceRecord);
+    const currentUserName = currentUser.nombre || currentUser.email || 'Usuario';
+    const updatedAt = new Date().toISOString();
+    assignedSites.forEach(site => {
+        const existing = inventoryState.asistencias.find(item => item.sedeId === site.id && item.usuarioUid === currentUser.uid && item.fecha === today);
+        const attendanceRecord = {
+            id: existing?.id || makeId(),
+            sedeId: site.id,
+            usuarioUid: currentUser.uid,
+            usuarioNombre: currentUserName,
+            fecha: today,
+            estado: 'asistio',
+            marcadoPor: currentUser.uid,
+            actualizadoEn: updatedAt,
+            actualizadoPorNombre: currentUserName
+        };
+        if (existing) Object.assign(existing, attendanceRecord);
+        else inventoryState.asistencias.push(attendanceRecord);
+    });
 
     try {
+        button.disabled = true;
         await saveInventory();
     } catch (error) {
         inventoryState.asistencias = previousAttendance;
         console.error('No se pudo guardar la asistencia:', error);
         renderReports();
+        renderOwnAttendance();
         showToast('No se pudo guardar la asistencia. Intenta de nuevo.', 'error');
         return;
+    } finally {
+        button.disabled = false;
     }
     renderReports();
+    renderOwnAttendance();
+    if (fromPrompt) closeDetailModal();
     showToast('Asistencia de hoy guardada.', 'success');
 }
 function downloadFile(filename, content, type) { const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([content], { type })); link.download = filename; link.click(); URL.revokeObjectURL(link.href); }
@@ -750,7 +858,17 @@ if (checklistBoard) {
 }
 document.getElementById('usersList').addEventListener('click', event => { const button = event.target.closest('.detail-user, .edit-user, .toggle-user'); if (!button) return; const user = inventoryState.users.find(item => item.id === button.dataset.id); if (!user) return; if (button.classList.contains('detail-user')) showDetail('user', button.dataset.id); else if (button.classList.contains('edit-user')) showUserModal(button.dataset.id); else { user.estado = user.estado === 'Activo' ? 'Inactivo' : 'Activo'; saveInventory(); renderInventory(); showToast(`Usuario ${user.estado.toLowerCase()}.`, 'success'); } });
 document.getElementById('userSearch').addEventListener('input', renderUsers); document.getElementById('userRoleFilter').addEventListener('change', renderUsers); document.getElementById('userStatusFilter').addEventListener('change', renderUsers);
-document.getElementById('assignmentUser').addEventListener('change', renderAssignments); document.getElementById('saveAssignmentBtn').addEventListener('click', () => { const user = inventoryState.users.find(item => item.id === document.getElementById('assignmentUser').value); if (!user) return; user.sedeIds = [...document.querySelectorAll('#assignmentSites input:checked')].map(input => input.value); saveInventory(); renderAssignments(); showToast('Asignación guardada.', 'success'); });
+document.getElementById('assignmentUser').addEventListener('change', renderAssignments);
+document.getElementById('assignmentSites').addEventListener('change', event => {
+    const checkbox = event.target.closest('input[type="checkbox"]');
+    if (!checkbox) return;
+    const siteCard = checkbox.closest('.site-check');
+    siteCard?.classList.toggle('is-assigned', checkbox.checked);
+    const state = siteCard?.querySelector('.site-check-state');
+    if (state) state.textContent = checkbox.checked ? 'Asignada' : 'Sin asignar';
+    updateAssignmentSummary();
+});
+document.getElementById('saveAssignmentBtn').addEventListener('click', () => { const user = inventoryState.users.find(item => item.id === document.getElementById('assignmentUser').value); if (!user) return; user.sedeIds = [...document.querySelectorAll('#assignmentSites input:checked')].map(input => input.value); saveInventory(); renderAssignments(); showToast('Asignación guardada.', 'success'); });
 const reportView = document.getElementById('view-reportes');
 document.addEventListener('click', event => {
     const photoLink = event.target.closest('.checklist-history-photo-link');
@@ -765,6 +883,10 @@ document.addEventListener('click', event => {
     image.style.cssText = 'display:block;max-width:100%;max-height:100vh;margin:auto';
     imageWindow.document.body.style.margin = '0';
     imageWindow.document.body.appendChild(image);
+});
+document.addEventListener('click', event => {
+    const button = event.target.closest('[data-mark-own-attendance]');
+    if (button) saveOwnAttendance(button);
 });
 if (reportView) {
     document.getElementById('reportChequeoDate').addEventListener('change', event => {
@@ -796,7 +918,6 @@ if (reportView) {
         const area = inventoryState.areas.find(item => item.id === selectedReportAreaId);
         if (area) showAreaReportModal(area);
     });
-    reportView.addEventListener('click', saveAttendance);
 }
 document.getElementById('closeDetailModal').addEventListener('click', closeDetailModal); document.getElementById('detailModal').addEventListener('click', event => { if (event.target.id === 'detailModal') closeDetailModal(); });
 
@@ -862,18 +983,20 @@ document.getElementById('logoutTopbarBtn').addEventListener('click', handleLogou
 /* ============================================================
    PROTECCIÓN DE RUTA + CARGA DE DATOS
    ============================================================ */
-onAuthStateChanged(auth, (user) => {
+onAuthStateChanged(auth, async (user) => {
     if (user) {
         console.log('✅ Usuario autenticado:', user.email);
         renderUser(user);
-        loadInventory(user.uid, user);
+        await loadInventory(user.uid, user);
 
         // Mostrar app con transición suave
         authLoader.style.opacity = '0';
         setTimeout(() => {
             authLoader.classList.add('hidden');
             appEl.classList.remove('hidden');
+            renderOwnAttendance();
             showToast(`¡Bienvenido de nuevo, ${user.email}!`, 'success', 3500);
+            showAttendancePrompt();
         }, 300);
     } else {
         console.log('🔒 Sin sesión. Redirigiendo al login...');

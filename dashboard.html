@@ -13,9 +13,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet" />
 
-    <link rel="stylesheet" href="css/style.css?v=1.0.14" />
-    <link rel="stylesheet" href="css/toast.css?v=1.0.14" />
-    <link rel="stylesheet" href="css/dashboard.css?v=1.0.14" />
+    <link rel="stylesheet" href="css/style.css?v=1.0.16" />
+    <link rel="stylesheet" href="css/toast.css?v=1.0.16" />
+    <link rel="stylesheet" href="css/dashboard.css?v=1.0.16" />
 </head>
 <body class="dashboard-body">
 
@@ -42,6 +42,10 @@
                 <a href="#" class="nav-item active" data-view="inicio">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
                     <span>Inicio</span>
+                </a>
+                <a href="#" class="nav-item" data-view="asistencia">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
+                    <span>Asistencia</span>
                 </a>
                 <a href="#" class="nav-item" data-view="checklists">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
@@ -209,6 +213,23 @@
                     </section>
                 </div>
 
+                <!-- VISTA: ASISTENCIA -->
+                <div class="view" id="view-asistencia">
+                    <div class="section-heading">
+                        <div>
+                            <span class="eyebrow">Registro personal</span>
+                            <h2>Mi asistencia</h2>
+                            <p>Marca tu asistencia de hoy. Solo puedes registrar tu propia asistencia.</p>
+                        </div>
+                    </div>
+                    <section class="attendance-self-card" aria-labelledby="attendanceSelfTitle">
+                        <h3 id="attendanceSelfTitle">Asistencia de hoy</h3>
+                        <p id="attendanceSelfStatus" aria-live="polite"></p>
+                        <div id="attendanceSelfSites" class="attendance-self-sites"></div>
+                        <button class="btn-primary" id="markAttendanceBtn" type="button" data-mark-own-attendance>Marcar asistencia de hoy</button>
+                    </section>
+                </div>
+
                 <!-- VISTA: REPORTES -->
                 <div class="view" id="view-reportes">
                     <div class="section-heading"><div><span class="eyebrow">Control operativo</span><h2>Reportes</h2><p>Consulta chequeos y asistencia diaria por sede.</p></div></div>
@@ -222,7 +243,7 @@
                             <div class="report-office-layout"><div id="reportOfficeList" class="report-office-list"></div></div>
                         </div>
                         <div class="report-panel" id="reportPanelAsistencia" role="tabpanel" aria-labelledby="reportTabAsistencia" data-report-panel="asistencia">
-                            <div class="report-panel-toolbar"><div class="report-section-heading"><h3 id="reportAttendanceTitle">Asistencia de inspectores</h3><span id="reportAttendanceDateLabel">Registro del día</span></div><label class="report-date-filter">Fecha<input id="reportAttendanceDate" type="date" aria-label="Consultar asistencia por fecha"></label></div>
+                            <div class="report-panel-toolbar"><div class="report-section-heading"><h3 id="reportAttendanceTitle">Asistencia de trabajadores</h3><span id="reportAttendanceDateLabel">Registro del día</span></div><label class="report-date-filter">Fecha<input id="reportAttendanceDate" type="date" aria-label="Consultar asistencia por fecha"></label></div>
                             <div id="reportAttendanceList" class="report-attendance-list"></div>
                         </div>
                     </section>
@@ -291,7 +312,17 @@
                 <!-- VISTA: CONFIG -->
                 <div class="view" id="view-config">
                     <div class="section-heading"><div><span class="eyebrow">Organización</span><h2>Asignación de sedes</h2><p>Define en qué sedes puede trabajar cada persona.</p></div></div>
-                    <div class="assignment-card"><label>Persona<select id="assignmentUser"></select></label><div id="assignmentSites" class="site-checks"></div><button class="btn-primary" id="saveAssignmentBtn" type="button">Guardar asignación</button></div>
+                    <section class="assignment-card" aria-labelledby="assignmentCardTitle">
+                        <div class="assignment-card-heading">
+                            <div><h3 id="assignmentCardTitle">Persona y sedes</h3><p>Selecciona a la persona y marca las ubicaciones donde puede trabajar.</p></div>
+                            <span class="assignment-selection-count" id="assignmentSelectedCount" aria-live="polite">0 sedes asignadas</span>
+                        </div>
+                        <label class="assignment-user-picker">Persona<select id="assignmentUser"></select></label>
+                        <div id="assignmentUserSummary" class="assignment-user-summary" aria-live="polite"></div>
+                        <div class="assignment-sites-heading"><h4>Sedes disponibles</h4><span>Selecciona una o varias sedes</span></div>
+                        <div id="assignmentSites" class="site-checks"></div>
+                        <button class="btn-primary" id="saveAssignmentBtn" type="button">Guardar asignación</button>
+                    </section>
                     <div class="empty-state hidden">
                         <div class="empty-icon">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -319,8 +350,8 @@
         }
     </script>
 
-    <script type="module" src="js/version-check.js?v=1.0.14"></script>
-    <script type="module" src="js/firebase-config.js?v=1.0.14"></script>
-    <script type="module" src="js/dashboard.js?v=1.0.14"></script>
+    <script type="module" src="js/version-check.js?v=1.0.16"></script>
+    <script type="module" src="js/firebase-config.js?v=1.0.16"></script>
+    <script type="module" src="js/dashboard.js?v=1.0.16"></script>
 </body>
 </html>
